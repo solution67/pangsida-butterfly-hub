@@ -31,7 +31,7 @@ let db = [...DEFAULT_SPECIES];
 let activeScanFiles = [];
 let activeScanDataUris = [];
 const MAX_SCAN_IMAGES = 30;
-const DEFAULT_AI_URL = "https://steady-follow-nail-suzuki.trycloudflare.com";
+const DEFAULT_AI_URL = "https://nat-choosing-spencer-renewal.trycloudflare.com";
 
 document.addEventListener("DOMContentLoaded", () => {
   loadLocalDatabase(); renderSpeciesGrid(); renderChart(); updateCounters();
