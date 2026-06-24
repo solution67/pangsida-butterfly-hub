@@ -36,13 +36,31 @@ const DEFAULT_AI_URL = "https://nat-choosing-spencer-renewal.trycloudflare.com";
 // so the web app always finds the current backend without anyone editing Settings.
 const BACKEND_REGISTRY = "https://gist.githubusercontent.com/solution67/cec073255436c4aa39bdf72467f78992/raw/butterfly_backend.json";
 let _resolvedAIUrl = null;
+let _resolvedSheetsUrl = null;
 async function discoverBackend() {
   try {
     const r = await fetch(`${BACKEND_REGISTRY}?t=${Date.now()}`, { signal: AbortSignal.timeout(6000) });
     if (!r.ok) return;
     const d = await r.json();
     if (d && d.ai_url) _resolvedAIUrl = d.ai_url.replace(/\/+$/, "");
+    if (d && d.sheets_url) _resolvedSheetsUrl = d.sheets_url.trim();
   } catch (e) { /* offline / gist unreachable — fall back to localStorage or default */ }
+}
+function getSheetsUrl() { return (_resolvedSheetsUrl || localStorage.getItem("pang_sida_sheets_url") || "").trim(); }
+// Fire-and-forget log of one scan result to Google Sheets (Apps Script Web App).
+// text/plain content-type avoids a CORS preflight; the row is written even if the
+// opaque response can't be read back.
+async function logScanToSheet(rec) {
+  const url = getSheetsUrl();
+  if (!url) return;
+  try {
+    await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(rec),
+      signal: AbortSignal.timeout(12000)
+    });
+  } catch (e) { /* logging is best-effort; never block scanning */ }
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -157,7 +175,12 @@ async function startAIScan() {
     document.getElementById("bpStatus").textContent=`รูปที่ ${i+1}/${total} — กำลังส่ง…`;
     try { const fd=new FormData(); fd.append("image",f); const c=new AbortController(); setTimeout(()=>c.abort(),30000);
       const r=await fetch(`${apiBase}/api/identify`,{method:"POST",body:fd,signal:c.signal});
-      if(!r.ok) throw new Error(`HTTP ${r.status}`); all.push({name:f.name,ok:true,data:await r.json()}); }
+      if(!r.ok) throw new Error(`HTTP ${r.status}`); const data=await r.json(); all.push({name:f.name,ok:true,data});
+      const tp=data.top_predictions?.[0]||{};
+      logScanToSheet({ name_th:tp.name_th||data.name_th, name_sci:tp.name_sci||data.name_sci,
+        name_en:tp.name_en||data.name_en, species_id:tp.species_id||data.species_id,
+        confidence:parseFloat(tp.confidence||data.confidence||0), top_predictions:data.top_predictions||[],
+        filename:f.name, model:data.model||"" }); }
     catch(e) { all.push({name:f.name,ok:false,error:e.message}); }
   }
   document.getElementById("bpFill").style.width="100%"; document.getElementById("bpStatus").textContent=`เสร็จ! ${all.length} รูป`;

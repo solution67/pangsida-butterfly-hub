@@ -1,6 +1,6 @@
 // Pang Sida Butterfly Hub — Service Worker v2
 // Caches core shell for instant loading + offline access
-const CACHE_NAME = 'butterfly-hub-v4';
+const CACHE_NAME = 'butterfly-hub-v5';
 const SHELL_FILES = [
   '/pangsida-butterfly-hub/',
   '/pangsida-butterfly-hub/index.html',

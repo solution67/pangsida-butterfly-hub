@@ -1,86 +1,77 @@
 /**
- * Google Apps Script for Pang Sida Butterfly Hub
- * 
- * Instructions:
- * 1. Open a Google Sheet.
- * 2. Click Extensions > Apps Script.
- * 3. Delete any code in the editor and paste this code.
- * 4. Click Save (disk icon).
- * 5. Click Deploy > New deployment.
- * 6. Select type: "Web app".
- * 7. Change "Who has access" to: "Anyone".
- * 8. Click Deploy. Authorize access if prompted.
- * 9. Copy the Web App URL and paste it into the Settings panel in the website.
+ * Google Apps Script — Pang Sida Butterfly Hub → Google Sheets logger
+ * Target Sheet: https://docs.google.com/spreadsheets/d/1EQziuziYoUjndSgircSq2JTY3yuS5asJUjsknKCNchk/edit
+ *
+ * ── DEPLOY (one-time) ──────────────────────────────────────────────
+ * 1. เปิด Google Sheet เป้าหมาย (ลิงก์ด้านบน)
+ * 2. เมนู Extensions → Apps Script
+ * 3. ลบโค้ดเดิมทั้งหมด แล้ววางโค้ดนี้ → กด Save (💾)
+ * 4. กด Deploy → New deployment
+ * 5. เลือก type: "Web app"
+ * 6. Execute as: "Me"  |  Who has access: "Anyone"
+ * 7. กด Deploy → อนุญาตสิทธิ์ (Authorize) ถ้าถูกถาม
+ * 8. คัดลอก "Web app URL" (ลงท้าย /exec) → ส่งให้ Hermes หรือวางใน Settings ⚙️
+ * ──────────────────────────────────────────────────────────────────
  */
 
+var SHEET_ID = "1EQziuziYoUjndSgircSq2JTY3yuS5asJUjsknKCNchk";
+var SHEET_NAME = "Observations";  // tab name; created automatically if missing
+
+function _sheet() {
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) sh = ss.insertSheet(SHEET_NAME);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow([
+      "Timestamp", "ชื่อไทย", "Scientific Name", "English Name",
+      "Species ID", "Confidence (%)", "Top-3 (สำรอง)",
+      "ชื่อไฟล์", "ผู้รายงาน", "หมายเหตุ/พิกัด", "Model"
+    ]);
+    sh.getRange(1, 1, 1, 11).setFontWeight("bold")
+      .setBackground("#1B4332").setFontColor("#FFFFFF");
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
 function doPost(e) {
-  var headers = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Content-Type": "application/json"
-  };
-  
   try {
     var data = JSON.parse(e.postData.contents);
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    
-    // Create headers if sheet is empty
-    if (sheet.getLastRow() === 0) {
-      sheet.appendRow(["Timestamp", "Species Name (Common)", "Scientific Name", "Family", "Reporter Name", "AI Confidence", "Location/Notes", "Image Link/Indicator"]);
-      // Format headers bold
-      sheet.getRange(1, 1, 1, 8).setFontWeight("bold").setBackground("#1B4332").setFontColor("#FFFFFF");
+    var sh = _sheet();
+    var top3 = "";
+    if (Array.isArray(data.top_predictions)) {
+      top3 = data.top_predictions.slice(0, 3).map(function (p) {
+        return (p.name_th || p.species_id || "?") + " " +
+               (p.confidence != null ? p.confidence + "%" : "");
+      }).join(" | ");
     }
-    
-    var timestamp = new Date();
-    sheet.appendRow([
-      timestamp,
-      data.commonName || "Unknown",
-      data.scientificName || "N/A",
-      data.family || "Unknown",
-      data.reporter || "Anonymous",
-      data.confidence ? (data.confidence + "%") : "Manual entry",
+    sh.appendRow([
+      new Date(),
+      data.name_th || "ไม่ระบุ",
+      data.name_sci || "",
+      data.name_en || "",
+      data.species_id || "",
+      (data.confidence != null ? data.confidence : ""),
+      top3,
+      data.filename || "",
+      data.reporter || "Web Scanner",
       data.notes || "",
-      data.hasImage ? "Image Uploaded" : "No Image"
+      data.model || ""
     ]);
-    
     return ContentService.createTextOutput(JSON.stringify({
-      status: "success",
-      message: "Data successfully recorded in Google Sheets!",
-      row: sheet.getLastRow()
-    })).setMimeType(ContentService.MimeType.JSON)
-       .setHeaders(headers);
-       
-  } catch (error) {
+      status: "success", row: sh.getLastRow()
+    })).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({
-      status: "error",
-      message: error.toString()
-    })).setMimeType(ContentService.MimeType.JSON)
-       .setHeaders(headers);
+      status: "error", message: err.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
   }
 }
 
-// Handle CORS preflight options request
-function doOptions(e) {
-  var headers = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Access-Control-Max-Age": "86400"
-  };
-  return ContentService.createTextOutput("")
-    .setMimeType(ContentService.MimeType.TEXT)
-    .setHeaders(headers);
-}
-
 function doGet(e) {
-  var headers = {
-    "Access-Control-Allow-Origin": "*",
-    "Content-Type": "application/json"
-  };
   return ContentService.createTextOutput(JSON.stringify({
     status: "success",
-    message: "Google Sheets Web App connection is online!"
-  })).setMimeType(ContentService.MimeType.JSON)
-     .setHeaders(headers);
+    message: "Pang Sida Butterfly Sheets logger online",
+    sheet: SHEET_NAME
+  })).setMimeType(ContentService.MimeType.JSON);
 }
