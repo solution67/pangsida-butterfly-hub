@@ -175,7 +175,7 @@ async function startAIScan() {
     document.getElementById("bpStatus").textContent=`รูปที่ ${i+1}/${total} — กำลังส่ง…`;
     try { const fd=new FormData(); fd.append("image",f); const c=new AbortController(); setTimeout(()=>c.abort(),30000);
       const r=await fetch(`${apiBase}/api/identify`,{method:"POST",body:fd,signal:c.signal});
-      if(!r.ok) throw new Error(`HTTP ${r.status}`); const data=await r.json(); all.push({name:f.name,ok:true,data});
+      if(!r.ok) throw new Error(`HTTP ${r.status}`); const data=await r.json(); all.push({name:f.name,ok:true,data,file:f,dataUri:activeScanDataUris[i]});
       const tp=data.top_predictions?.[0]||{};
       logScanToSheet({ name_th:tp.name_th||data.name_th, name_sci:tp.name_sci||data.name_sci,
         name_en:tp.name_en||data.name_en, species_id:tp.species_id||data.species_id,
@@ -184,15 +184,105 @@ async function startAIScan() {
     catch(e) { all.push({name:f.name,ok:false,error:e.message}); }
   }
   document.getElementById("bpFill").style.width="100%"; document.getElementById("bpStatus").textContent=`เสร็จ! ${all.length} รูป`;
+  window._scanResults = all;                 // keep for verify/correct actions
+  await loadSpeciesOptions();                 // populate the correction dropdown
   const ok=all.filter(r=>r.ok).length;
-  document.getElementById("bpResults").innerHTML = `<p style="margin-bottom:0.8rem;font-size:0.9rem;">✅ ${ok}/${total} วิเคราะห์สำเร็จ</p>`+
-    all.map((r,i)=>{ if(!r.ok) return `<div style="padding:0.5rem;margin-bottom:0.4rem;background:rgba(255,82,82,0.1);border-radius:6px;border-left:3px solid #ff5252;"><span style="font-size:0.8rem;">❌ ${r.name}: ${r.error}</span></div>`;
-    const t=r.data.top_predictions?.[0]||{}, conf=parseFloat(t.confidence||r.data.confidence||0), col=conf>=60?"var(--accent-green)":conf>=30?"var(--accent-gold)":"#ff5252";
-    return `<div style="padding:0.5rem;margin-bottom:0.4rem;background:rgba(255,255,255,0.04);border-radius:6px;border-left:3px solid ${col};"><span style="font-weight:600;">${i+1}. ${t.name_th||r.data.name_th||"?"}</span><span style="float:right;color:${col};font-weight:700;">${conf.toFixed(1)}%</span><br><span style="font-size:0.8rem;color:var(--text-muted);">${r.name} · <em>${t.name_sci||r.data.name_sci||""}</em></span></div>`; }).join("")+
+  document.getElementById("bpResults").innerHTML =
+    `<p style="margin-bottom:0.8rem;font-size:0.9rem;">✅ ${ok}/${total} วิเคราะห์สำเร็จ · ช่วยยืนยันชนิดเพื่อพัฒนา AI 🙏</p>`+
+    all.map((r,i)=>{
+      if(!r.ok) return `<div style="padding:0.5rem;margin-bottom:0.4rem;background:rgba(255,82,82,0.1);border-radius:6px;border-left:3px solid #ff5252;"><span style="font-size:0.8rem;">❌ ${r.name}: ${r.error}</span></div>`;
+      const t=r.data.top_predictions?.[0]||{}, conf=parseFloat(t.confidence||r.data.confidence||0),
+        col=conf>=60?"var(--accent-green)":conf>=30?"var(--accent-gold)":"#ff5252";
+      return `<div id="scanCard${i}" style="padding:0.6rem;margin-bottom:0.5rem;background:rgba(255,255,255,0.04);border-radius:8px;border-left:3px solid ${col};">
+        <div style="display:flex;gap:0.6rem;align-items:flex-start;">
+          <img src="${r.dataUri}" style="width:54px;height:54px;object-fit:cover;border-radius:6px;flex-shrink:0;">
+          <div style="flex:1;min-width:0;">
+            <span style="font-weight:600;">${i+1}. ${t.name_th||r.data.name_th||"?"}</span>
+            <span style="float:right;color:${col};font-weight:700;">${conf.toFixed(1)}%</span><br>
+            <span style="font-size:0.78rem;color:var(--text-muted);"><em>${t.name_sci||r.data.name_sci||""}</em> · ${r.name}</span>
+          </div>
+        </div>
+        <div id="verifyRow${i}" style="display:flex;gap:0.5rem;margin-top:0.5rem;">
+          <button onclick="confirmScan(${i},false)" style="flex:1;background:rgba(0,230,118,0.15);border:1px solid var(--accent-green);color:var(--accent-green);padding:6px;border-radius:6px;font-size:0.8rem;cursor:pointer;font-weight:600;">✅ ถูกต้อง</button>
+          <button onclick="showCorrect(${i})" style="flex:1;background:rgba(255,183,3,0.12);border:1px solid var(--accent-gold);color:var(--accent-gold);padding:6px;border-radius:6px;font-size:0.8rem;cursor:pointer;font-weight:600;">✏️ แก้ไข</button>
+        </div>
+        <div id="correctBox${i}" style="display:none;margin-top:0.5rem;">
+          <input list="speciesOptions" id="correctInput${i}" placeholder="พิมพ์หรือเลือกชนิดที่ถูกต้อง…" autocomplete="off"
+            style="width:100%;padding:7px;border-radius:6px;border:1px solid var(--glass-border);background:rgba(0,0,0,0.3);color:var(--text-primary);font-size:0.85rem;box-sizing:border-box;">
+          <div style="display:flex;gap:0.5rem;margin-top:0.4rem;">
+            <button onclick="confirmScan(${i},true)" style="flex:1;background:var(--accent-green);color:#000;border:none;padding:6px;border-radius:6px;font-size:0.8rem;cursor:pointer;font-weight:700;">บันทึกชนิดที่แก้</button>
+            <button onclick="hideCorrect(${i})" style="background:none;border:1px solid var(--glass-border);color:var(--text-secondary);padding:6px 12px;border-radius:6px;font-size:0.8rem;cursor:pointer;">ยกเลิก</button>
+          </div>
+        </div>
+      </div>`;
+    }).join("")+
+    `<datalist id="speciesOptions"></datalist>`+
     `<button class="scan-btn" onclick="resetScanner()" style="margin-top:0.8rem;">สแกนชุดใหม่</button>`;
   scanBtn.removeAttribute("disabled");
 }
-function resetScanner() { activeScanFiles=[]; activeScanDataUris=[]; renderScanGallery(); document.getElementById("scanResults").style.display="none"; }
+
+// ── Verification (data flywheel) ──────────────────────────────────
+let _speciesList = null;
+async function loadSpeciesOptions() {
+  if (_speciesList) return _populateDatalist();
+  try {
+    const r = await fetch(`${getAIBaseUrl()}/api/species`, { signal: AbortSignal.timeout(8000) });
+    if (r.ok) { _speciesList = await r.json(); _populateDatalist(); }
+  } catch (e) { _speciesList = []; }
+}
+function _populateDatalist() {
+  const dl = document.getElementById("speciesOptions");
+  if (!dl || !Array.isArray(_speciesList)) return;
+  dl.innerHTML = _speciesList.map(s =>
+    `<option value="${(s.name_th||s.id)} — ${s.name_sci||""}" data-id="${s.id}"></option>`
+  ).join("");
+}
+function _matchSpecies(text) {
+  if (!Array.isArray(_speciesList)) return null;
+  const t = (text||"").trim().toLowerCase();
+  if (!t) return null;
+  // try "name_th — name_sci" exact, then partial on th/sci/id
+  return _speciesList.find(s => `${(s.name_th||s.id)} — ${s.name_sci||""}`.toLowerCase() === t)
+      || _speciesList.find(s => (s.name_th||"").toLowerCase()===t || (s.name_sci||"").toLowerCase()===t)
+      || _speciesList.find(s => (s.name_th||"").toLowerCase().includes(t) || (s.name_sci||"").toLowerCase().includes(t) || (s.id||"").toLowerCase().includes(t))
+      || null;
+}
+function showCorrect(i){ document.getElementById(`correctBox${i}`).style.display="block"; document.getElementById(`verifyRow${i}`).style.display="none"; }
+function hideCorrect(i){ document.getElementById(`correctBox${i}`).style.display="none"; document.getElementById(`verifyRow${i}`).style.display="flex"; }
+async function confirmScan(i, corrected) {
+  const r = (window._scanResults||[])[i]; if(!r||!r.ok||!r.file) return;
+  const card = document.getElementById(`scanCard${i}`);
+  let species_id, name_th, name_sci;
+  const tp = r.data.top_predictions?.[0]||{};
+  if (corrected) {
+    const txt = document.getElementById(`correctInput${i}`).value;
+    const m = _matchSpecies(txt);
+    if (!m) { alert("ไม่พบชนิดนี้ — กรุณาเลือกจากรายการ หรือพิมพ์ชื่อให้ตรง"); return; }
+    species_id=m.id; name_th=m.name_th; name_sci=m.name_sci;
+  } else {
+    species_id=tp.species_id||r.data.species_id; name_th=tp.name_th||r.data.name_th; name_sci=tp.name_sci||r.data.name_sci;
+  }
+  try {
+    const fd=new FormData();
+    fd.append("image", r.file); fd.append("species_id", species_id||"");
+    fd.append("name_th", name_th||""); fd.append("name_sci", name_sci||"");
+    fd.append("ai_species_id", tp.species_id||r.data.species_id||"");
+    fd.append("ai_confidence", String(parseFloat(tp.confidence||r.data.confidence||0)));
+    fd.append("corrected", corrected?"true":"false");
+    const resp=await fetch(`${getAIBaseUrl()}/api/confirm`,{method:"POST",body:fd,signal:AbortSignal.timeout(15000)});
+    const j=await resp.json();
+    if (j.status==="success") {
+      card.style.borderLeftColor="var(--accent-green)";
+      card.querySelector(`#verifyRow${i}`)?.remove();
+      const box=document.getElementById(`correctBox${i}`); if(box) box.remove();
+      const tag=document.createElement("div");
+      tag.style.cssText="margin-top:0.4rem;font-size:0.8rem;color:var(--accent-green);font-weight:600;";
+      tag.textContent = corrected ? `✓ บันทึกชนิดที่แก้: ${name_th} — ขอบคุณครับ!` : "✓ ยืนยันแล้ว — ขอบคุณที่ช่วยพัฒนา AI 🦋";
+      card.appendChild(tag);
+    } else { alert("บันทึกไม่สำเร็จ: "+(j.message||"unknown")); }
+  } catch(e) { alert("ส่งข้อมูลไม่สำเร็จ: "+e.message); }
+}
+function resetScanner() { activeScanFiles=[]; activeScanDataUris=[]; window._scanResults=null; renderScanGallery(); document.getElementById("scanResults").style.display="none"; }
 
 // ── API / AI Status ──
 function checkSheetsConnectionStatus() {
