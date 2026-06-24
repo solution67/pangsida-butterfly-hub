@@ -32,11 +32,27 @@ let activeScanFiles = [];
 let activeScanDataUris = [];
 const MAX_SCAN_IMAGES = 30;
 const DEFAULT_AI_URL = "https://nat-choosing-spencer-renewal.trycloudflare.com";
+// Auto-discovery: TungROG watchdog keeps this Gist updated with the live tunnel URL,
+// so the web app always finds the current backend without anyone editing Settings.
+const BACKEND_REGISTRY = "https://gist.githubusercontent.com/solution67/cec073255436c4aa39bdf72467f78992/raw/butterfly_backend.json";
+let _resolvedAIUrl = null;
+async function discoverBackend() {
+  try {
+    const r = await fetch(`${BACKEND_REGISTRY}?t=${Date.now()}`, { signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.ai_url) _resolvedAIUrl = d.ai_url.replace(/\/+$/, "");
+  } catch (e) { /* offline / gist unreachable — fall back to localStorage or default */ }
+}
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   loadLocalDatabase(); renderSpeciesGrid(); renderChart(); updateCounters();
-  setupEventListeners(); checkSheetsConnectionStatus(); checkAIConnectionStatus();
-  setInterval(checkAIConnectionStatus, 60000); initHotspotMap();
+  setupEventListeners();
+  await discoverBackend();           // resolve live backend URL from Gist registry first
+  checkSheetsConnectionStatus(); checkAIConnectionStatus();
+  setInterval(checkAIConnectionStatus, 60000);
+  setInterval(discoverBackend, 120000);  // re-check every 2 min in case the tunnel rotates mid-session
+  initHotspotMap();
 });
 function loadLocalDatabase() {
   const d = localStorage.getItem("pang_sida_butterflies");
@@ -124,7 +140,7 @@ function removeScanImage(i) { activeScanFiles.splice(i,1); activeScanDataUris.sp
 const dropzoneDefaultHTML = `<div class="dropzone-icon"><svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg></div><h3>ลากไฟล์ภาพมาที่นี่ หรือคลิกเพื่ออัปโหลด</h3><p>รองรับไฟล์ JPG, PNG สูงสุด ${MAX_SCAN_IMAGES} รูป (ระบบจะวิเคราะห์ทีละรูป)</p>`;
 
 // ── BATCH AI SCAN ──
-function getAIBaseUrl() { return (localStorage.getItem("pang_sida_ai_url")||DEFAULT_AI_URL).replace(/\/+$/,""); }
+function getAIBaseUrl() { return (_resolvedAIUrl || localStorage.getItem("pang_sida_ai_url") || DEFAULT_AI_URL).replace(/\/+$/,""); }
 async function startAIScan() {
   const scanBtn = document.getElementById("startScanBtn"), resultsDiv = document.getElementById("scanResults");
   if (!activeScanFiles.length) return;
